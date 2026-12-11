@@ -1,0 +1,6 @@
+[project]
+name = "chromareel"
+version = "0.1.0"
+description = "Exposure calibration and portable grayscale inspection"
+requires-python = ">=3.11"
+dependencies = []
