@@ -2,17 +2,27 @@
 
 from collections import Counter
 
+from ..film.codec import stride
 from ..wire import Invalid
 
 
 def decode_rows(payload, width, height):
+    """Unpack rows honouring the per-row byte stride and row-tail padding.
+
+    Each row starts on a fresh ``ceil(width / 4)``-byte boundary, exactly as
+    ``film.codec.pack`` wrote it; the final partial byte keeps its high bits
+    first and its unused low bits stay zero.
+    """
+    row_size = stride(width)
+    if len(payload) != row_size * height:
+        raise Invalid('payload byte count does not match panel shape')
     rows = []
     for row in range(height):
+        start = row * row_size
         codes = []
         for column in range(width):
-            index = row * width + column
-            byte, slot = divmod(index, 4)
-            codes.append((payload[byte] >> (6 - slot * 2)) & 3)
+            byte, slot = divmod(column, 4)
+            codes.append((payload[start + byte] >> (6 - slot * 2)) & 3)
         rows.append(codes)
     return rows
 

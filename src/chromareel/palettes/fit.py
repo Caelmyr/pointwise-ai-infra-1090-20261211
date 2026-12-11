@@ -1,7 +1,7 @@
 """Search monotone four-code palettes under sheet inspection constraints."""
 
 from fractions import Fraction
-from itertools import combinations_with_replacement
+from itertools import combinations, combinations_with_replacement
 
 LEVELS = 4
 MAX_DOMAIN = 32
@@ -50,6 +50,60 @@ def choose(rows, samples):
     loss, codes = best
     return {'status': 'ready', 'tested': tested, 'admissible': accepted,
             'table': [[value, code] for value, code in zip(values, codes, strict=True)], 'loss': str(loss)}
+
+
+def adopt(rows, samples, candidates):
+    """Choose the adoption set without operator selection.
+
+    Prefer the largest set of requested groups that one shared table can
+    serve, then the smallest weight-squared error, then the lowest code
+    sequence.  Groups that cannot be distinguished even alone are never
+    adopted.  Input order has no effect: candidates are sorted first.
+    """
+    names = sorted(candidates)
+    if not any(area for _value, area, _rank in rows):
+        return {'status': 'no-exposure', 'tested': 0, 'admissible': 0, 'table': [],
+                'loss': None, 'selected': []}
+    usable = [name for name in names if len(set(samples[name])) == len(samples[name])]
+    for size in range(len(usable), 0, -1):
+        best = None
+        for subset in combinations(usable, size):
+            values = [value for name in subset for value in samples[name]]
+            if len(set(values)) > LEVELS:
+                continue
+            trial = choose(rows, {name: samples[name] for name in subset})
+            if trial['status'] != 'ready':
+                continue
+            key = (Fraction(trial['loss']), tuple(code for _value, code in trial['table']))
+            if best is None or key < best[0]:
+                best = (key, subset, trial)
+        if best is not None:
+            _key, subset, trial = best
+            return {**trial, 'selected': sorted(subset)}
+    return {'status': 'infeasible', 'tested': 0, 'admissible': 0, 'table': [],
+            'loss': None, 'selected': []}
+
+
+def diagnose(samples, table, selected):
+    """Explain every requested group that was not part of the adoption set."""
+    chosen = set(selected)
+    codes = dict(table)
+    entries = []
+    for name in sorted(samples):
+        if name in chosen:
+            continue
+        values = samples[name]
+        if len(set(values)) != len(values):
+            reason = 'indistinguishable-intensities'
+        elif any(value not in codes for value in values):
+            reason = 'outside-issued-table'
+        elif len({codes[value] for value in values}) != len(values):
+            reason = 'shares-code-with-another-point'
+        else:
+            reason = 'not-adopted'
+        entries.append({'group': name, 'reason': reason, 'intensities': values,
+                        'codes': [codes.get(value) for value in values]})
+    return entries
 
 
 def group_codes(samples, table):

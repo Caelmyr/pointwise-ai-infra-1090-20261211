@@ -1,4 +1,10 @@
-"""Exact empirical curves over capture histograms."""
+"""Exact empirical curves over capture histograms.
+
+Every statistic is computed from the pooled effective area of the sealed
+batch.  Splitting the very same observations across tiles never changes the
+result: tiles are only containers, duplicate replays of one tile count once,
+and real repeated observations inside a tile keep their area.
+"""
 
 from bisect import bisect_left
 from collections import Counter
@@ -47,14 +53,9 @@ def combined(histograms):
 
 
 def profile(tiles, intensities):
-    histograms = [Histogram.from_tile(tile) for tile in tiles]
-    active = [histogram for histogram in histograms if histogram.area]
-    pooled = combined(active)
-    if not active:
-        return [(value, 0, None) for value in sorted(set(intensities))]
-    return [(value, pooled.mass(value),
-             sum(histogram.midpoint(value) for histogram in active) / len(active))
-            for value in sorted(set(intensities))]
+    """Ranks come from the pooled weighted histogram, not a per-tile average."""
+    pooled = combined(Histogram.from_tile(tile) for tile in tiles)
+    return [(value, pooled.mass(value), pooled.midpoint(value)) for value in sorted(set(intensities))]
 
 
 def tile_band(tiles, first, last):

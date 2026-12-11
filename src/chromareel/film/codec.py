@@ -8,6 +8,7 @@ from ..wire import Invalid, digest, fields, identifier, integer, names
 FORMAT = 'gray2-msb-row-v1'
 BODY_FIELDS = ('format', 'film', 'sheet', 'map', 'map_stamp', 'width', 'height', 'groups',
                'selected', 'held', 'payload')
+OPTIONAL_FIELDS = ('reasons', 'alone')
 
 
 def stride(width):
@@ -32,7 +33,7 @@ def fingerprint(value, name):
 
 
 def extract(body):
-    fields(body, BODY_FIELDS)
+    fields(body, BODY_FIELDS, OPTIONAL_FIELDS)
     if body['format'] != FORMAT:
         raise Invalid('unsupported film format')
     for name in ('film', 'sheet', 'map'):
@@ -45,6 +46,18 @@ def extract(body):
     held = names(body['held'], 'held', low=0, high=12)
     if set(selected) & set(held) or set(selected + held) != groups.keys():
         raise Invalid('selected and held must partition inspection groups')
+    for name in OPTIONAL_FIELDS:
+        if name not in body:
+            continue
+        entries = body[name]
+        if type(entries) is not dict or set(entries) - set(held):
+            raise Invalid(f'{name} must describe held groups only')
+        for group, entry in entries.items():
+            identifier(group, 'group')
+            if name == 'reasons' and (type(entry) is not str or not entry):
+                raise Invalid('reasons must map held groups to text')
+            if name == 'alone' and type(entry) is not bool:
+                raise Invalid('alone must map held groups to booleans')
     source = body['payload']
     expected_size = stride(width) * height
     if type(source) is not str or len(source) != 2 * expected_size or re.fullmatch(r'[0-9a-f]+', source) is None:
@@ -74,6 +87,9 @@ def build(key, sheet, card):
             'map_stamp': card['stamp'], 'width': sheet['width'], 'height': sheet['height'],
             'groups': groups, 'selected': card['selected'], 'held': card['held'],
             'payload': pack(output).hex()}
+    for name in OPTIONAL_FIELDS:
+        if name in card:
+            body[name] = card[name]
     return {'body': body, 'stamp': digest(body)}
 
 

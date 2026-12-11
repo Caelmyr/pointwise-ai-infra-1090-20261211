@@ -105,3 +105,25 @@ class TestEntry(StationCase):
         payload = json.loads(stdout)
         self.assertEqual(payload, {'attempts': 6, 'rejected': 6, 'accepted_unbroken_groups': ['edges', 'middle']})
         self.assertEqual(self.store.keys('panels'), ['fault-reference'])
+
+
+class TestDeliveryEntry(TestEntry):
+    def test_cli_deliver_persists_receipt_and_recheck_for_a_new_process(self):
+        groups = [{'group': 'fiber', 'points': [[0, 0], [0, 1], [0, 2]]},
+                  {'group': 'seal', 'points': [[1, 0], [1, 1], [1, 2]]}]
+        self.op('sheet', 'define', sheet='field', anchors=[10, 90],
+                grid=[[10, 20, 30], [70, 80, 90]], groups=groups)
+        self.op('exposure', 'start', run='field', sheet='field', tiles=['fiber', 'seal'])
+        self.op('exposure', 'send', run='field', tile='fiber', samples=[
+            {'intensity': value, 'area': area} for value, area in ((10, 40), (20, 30), (30, 20))])
+        self.op('exposure', 'send', run='field', tile='seal', samples=[
+            {'intensity': value, 'area': area} for value, area in ((70, 2), (80, 1), (90, 1))])
+        self.op('exposure', 'finish', run='field')
+        delivered = self.cli('palette', 'deliver', '{"run":"field","groups":["seal","fiber"]}')
+        self.assertEqual(delivered.returncode, 0, delivered.stderr)
+        result = json.loads(delivered.stdout)
+        self.assertEqual(result['selected'], ['fiber'])
+        saved = self.cli('reader', 'show', '{"pickup":"fiber"}')
+        self.assertEqual(json.loads(saved.stdout)['codes'], [0, 2, 3])
+        checked = self.cli('reader', 'recheck', '{"pickup":"fiber","panel":"field"}')
+        self.assertTrue(json.loads(checked.stdout)['compatible'])

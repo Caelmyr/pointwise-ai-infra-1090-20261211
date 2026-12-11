@@ -10,8 +10,17 @@ from .curve import mass_bands, share_profile
 def calibration(store, run):
     seal, tiles = load_ready(store, run)
     sheet = get_sheet(store, seal['sheet'])
-    values = sorted(set(sheet['intensities']) | set(support(tiles)))
+    values = domain(seal, tiles, sheet)
     return seal, sheet, tiles, values
+
+
+def domain(seal, tiles, sheet):
+    """Sorted calibration domain: the full sealed range of this sheet.
+
+    Covers the declared sheet intensities, the pooled effective support and
+    the sheet anchors.  Masked, zero-area and empty tiles add no support.
+    """
+    return sorted(set(sheet['intensities']) | set(support(tiles)) | set(sheet['anchors']))
 
 
 def table(rows):

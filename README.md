@@ -14,6 +14,25 @@ python3 -m chromareel bench --repeat 8
 python3 -m chromareel fault-replay --seed 74 --repeat 20
 ```
 
+## 一次验片交付（值班入口）
+
+值班人只交封账批和本次待验组，组顺序无优先级：
+
+```bash
+python3 -m chromareel palette deliver '{"run":"lot","groups":["seal","fiber"]}'
+python3 -m chromareel reader show '{"pickup":"fiber"}'
+python3 -m chromareel reader recheck '{"pickup":"fiber","panel":"lot"}'
+python3 -m chromareel reader uncollected '{"panel":"lot"}'
+```
+
+`deliver` 自行确定采用范围：优先采用能让最多待验组共用同一张表的集合，其次按面积加权的
+平方误差，最后按强度升序比较灰阶码序列取字典序在前的一张。采用、成片、装片和签收都使用
+同一张签发卡；若各组只能单独验证，则实际签发至少一组，其余组以 `withheld` 标为
+`recheck` 并记录本次缘由，可查看灰阶但不能领取回执。相同输入重跑返回相同记录。
+`palette quote` 仍可只做可行性询问；`palette issue` 若会丢掉被点名的组会要求改用 `deliver`。
+
+分片对齐、独立验片站复核和现场样板的完整命令见 [运行接口](docs/SPEC.md)。
+
 `demo` 登记一张样板，封账一次扫描，将联合查验范围签发为分档表，曝光后在验片站装片并领取回执。再次运行同名演练会复用这些记录。`--state` 可以切换采集和验片站的独立落盘目录。
 
 ## 分阶段执行

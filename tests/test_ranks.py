@@ -63,3 +63,42 @@ class TestRanks(StationCase):
             self.op('rank', 'report', run='open')
         self.op('exposure', 'finish', run='open')
         self.assertEqual(self.op('rank', 'report', run='open')['total_area'], 9)
+
+
+class TestPooledRanks(StationCase):
+    """Ranks must depend only on the sealed effective samples, not tile layout."""
+
+    def setUp(self):
+        super().setUp()
+        self.sheet()
+
+    def test_same_samples_split_across_tiles_keep_identical_ranks(self):
+        pooled = [(32, 6), (80, 5), (128, 1), (176, 7)]
+        self.acquire('one', tiles={'all': pooled})
+        self.acquire('split', tiles={'west': [(80, 5), (32, 6)], 'east': [(176, 7), (128, 1)], 'spare': []})
+        self.acquire('reordered', tiles={'east': [(128, 1), (176, 7)], 'west': [(32, 6), (80, 5)]})
+        reports = [self.op('rank', 'report', run=name) for name in ('one', 'split', 'reordered')]
+        expected = [(row['intensity'], row['area'], row['rank']) for row in reports[0]['entries']]
+        for report in reports[1:]:
+            self.assertEqual([(row['intensity'], row['area'], row['rank']) for row in report['entries']], expected)
+
+    def test_resending_one_identical_tile_adds_no_area(self):
+        self.acquire('run', tiles={'main': [(32, 3), (176, 4)]})
+        before = self.op('rank', 'report', run='run')
+        self.send('run', 'main', [(176, 4), (32, 3)])
+        after = self.op('rank', 'report', run='run')
+        self.assertEqual(before['entries'], after['entries'])
+        self.assertEqual(after['total_area'], 7)
+
+    def test_real_repeats_inside_one_tile_still_carry_area(self):
+        self.acquire(tiles={'main': [(32, 3), (32, 3), (176, 5)]})
+        ranks = {row['intensity']: row['rank'] for row in self.op('rank', 'report', run='run')['entries']}
+        self.assertEqual(ranks[32], '3/11')
+        self.assertEqual(self.op('rank', 'report', run='run')['total_area'], 11)
+
+    def test_mask_zero_area_and_empty_tiles_contribute_no_support_or_denominator(self):
+        self.acquire(tiles={'main': [(34, 0), (39, 99, False)], 'blank': []})
+        report = self.op('rank', 'report', run='run')
+        self.assertEqual(report['total_area'], 0)
+        self.assertTrue(all(row['rank'] is None for row in report['entries']))
+        self.assertEqual(report['entries'][0]['area'], 0)

@@ -1,6 +1,6 @@
 from chromareel.store import Store
 from chromareel.wire import Conflict, Invalid, digest
-from support import AlignedStationCase
+from support import AlignedStationCase, spool_directory
 
 
 class TestReader(AlignedStationCase):
@@ -76,3 +76,60 @@ class TestReader(AlignedStationCase):
         self.assertEqual(delta['differences'], [])
         trace = self.op('reader', 'point-trace', panel='panel', point=[1, 2])
         self.assertEqual(trace['groups'], [{'group': 'middle', 'position_in_group': 1, 'selected': True, 'code': 1}])
+
+
+class TestDelivery(AlignedStationCase):
+    def field(self):
+        groups = [{'group': 'fiber', 'points': [[0, 0], [0, 1], [0, 2]]},
+                  {'group': 'seal', 'points': [[1, 0], [1, 1], [1, 2]]}]
+        self.sheet('field', anchors=[10, 90], grid=[[10, 20, 30], [70, 80, 90]], groups=groups)
+        self.acquire('field', sheet='field', tiles={'fiber': [(10, 40), (20, 30), (30, 20)],
+                                                    'seal': [(70, 2), (80, 1), (90, 1)]})
+
+    def test_deliver_issues_one_table_and_separates_recheck_groups(self):
+        self.field()
+        first = self.op('palette', 'deliver', run='field', groups=['seal', 'fiber'])
+        again = self.op('palette', 'deliver', run='field', groups=['fiber', 'seal'])
+        self.assertEqual(first, again)
+        self.assertEqual(first['selected'], ['fiber'])
+        self.assertEqual(first['withheld'], [{'group': 'seal', 'reason': 'shares-code-with-another-point',
+                                              'alone': True, 'state': 'recheck'}])
+        self.assertEqual([item['group'] for item in first['pickups']], ['fiber'])
+        card = self.op('palette', 'show', map=first['map'])
+        self.assertEqual(card['reasons'], {'seal': 'shares-code-with-another-point'})
+        self.assertEqual(card['stamp'], first['map_stamp'])
+        panel = self.op('viewer', 'show', panel=first['panel'])
+        self.assertEqual(panel['film_stamp'], first['film_stamp'])
+
+    def test_recheck_group_is_visible_but_cannot_take_the_receipt(self):
+        self.field()
+        self.op('palette', 'deliver', run='field', groups=['fiber', 'seal'])
+        view = self.op('reader', 'inspect', panel='field', group='seal')
+        self.assertEqual((view['state'], view['codes']), ('held', [3, 3, 3]))
+        with self.assertRaisesRegex(Invalid, 'held'):
+            self.op('reader', 'collect', panel='field', group='seal', pickup='seal')
+        status = self.op('reader', 'uncollected', panel='field')
+        self.assertEqual(status['recheck'], [{'group': 'seal', 'state': 'recheck', 'alone': True,
+                                              'reason': 'shares-code-with-another-point'}])
+        self.assertEqual(status['available'], [])
+
+    def test_receipt_is_rechecked_after_reopening_the_station(self):
+        self.field()
+        result = self.op('palette', 'deliver', run='field', groups=['fiber', 'seal'])
+        self.store = Store(self.store.root)
+        record = self.op('reader', 'show', pickup=result['pickups'][0]['pickup'])
+        self.assertEqual(record['codes'], [0, 2, 3])
+        self.assertTrue(self.op('reader', 'recheck', pickup='fiber', panel='field')['compatible'])
+
+    def test_mounted_station_without_sheet_reads_absolute_codes_from_the_bytes(self):
+        self.field()
+        delivered = self.op('palette', 'deliver', run='field', groups=['fiber', 'seal'])
+        portable = self.op('film', 'export', film=delivered['film'])
+        with spool_directory() as independent:
+            self.store = Store(independent)
+            panel = self.op('viewer', 'install', panel='desk', portable=portable)
+            self.assertEqual(panel['rows'], [[0, 2, 3], [3, 3, 3]])
+            self.assertEqual(self.store.keys('sheets'), [])
+            record = self.op('reader', 'collect', panel='desk', group='fiber', pickup='fiber')
+            self.assertEqual(record['codes'], [0, 2, 3])
+            self.assertEqual(self.op('reader', 'recheck', pickup='fiber', panel='desk')['differences'], [])

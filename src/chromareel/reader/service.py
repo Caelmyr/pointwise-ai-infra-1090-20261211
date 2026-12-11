@@ -107,9 +107,13 @@ def uncollected(store, body):
     fields(body, ('panel',))
     panel = get_panel(store, body['panel'])
     complete = uptake(panel, panel_receipts(store, panel['panel']))
+    reasons = panel.get('reasons', {})
+    alone = panel.get('alone', {})
     return {'panel': panel['panel'], 'available': [group['group'] for group in complete
                                                   if group['state'] == 'available' and not group['receipts']],
-            'held': panel['held']}
+            'held': panel['held'],
+            'recheck': [{'group': group, 'state': 'recheck', 'reason': reason,
+                         'alone': alone.get(group)} for group, reason in sorted(reasons.items())]}
 
 
 ACTIONS.update({'uptake': uptake_report, 'ledger': ledger, 'point-trace': point_trace, 'uncollected': uncollected})

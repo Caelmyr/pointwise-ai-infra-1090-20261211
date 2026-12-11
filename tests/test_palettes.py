@@ -72,3 +72,48 @@ class TestPalettes(AlignedStationCase):
         quote = self.op('palette', 'quote', run='anchors', groups=['edges'])
         self.assertEqual(quote['table'], [[32, 0], [80, 0], [128, 0], [176, 3]])
         self.assertEqual(self.op('palette', 'quote', run='anchors', groups=['edges'])['loss'], quote['loss'])
+
+
+class TestAdoption(AlignedStationCase):
+    def field(self):
+        points = {'fiber': [[0, 0], [0, 1], [0, 2]], 'seal': [[1, 0], [1, 1], [1, 2]]}
+        groups = [{'group': name, 'points': value} for name, value in points.items()]
+        self.sheet('field', anchors=[10, 90], grid=[[10, 20, 30], [70, 80, 90]], groups=groups)
+        self.acquire('field', sheet='field', tiles={'fiber': [(10, 40), (20, 30), (30, 20)],
+                                                    'seal': [(70, 2), (80, 1), (90, 1)]})
+
+    def test_quote_adopts_largest_servable_set_independent_of_input_order(self):
+        self.field()
+        first = self.op('palette', 'quote', run='field', groups=['seal', 'fiber'])
+        second = self.op('palette', 'quote', run='field', groups=['fiber', 'seal'])
+        self.assertEqual(first, second)
+        self.assertEqual((first['status'], first['selected'], first['held']), ('ready', ['fiber'], ['seal']))
+        self.assertEqual(first['withheld'][0]['group'], 'seal')
+        self.assertEqual(first['withheld'][0]['reason'], 'shares-code-with-another-point')
+
+    def test_issue_refuses_to_silently_drop_a_requested_group(self):
+        self.field()
+        with self.assertRaisesRegex(Invalid, 'deliver'):
+            self.op('palette', 'issue', run='field', map='partial', groups=['fiber', 'seal'])
+
+    def test_a_group_with_repeat_intensities_is_not_adopted_even_alone(self):
+        groups = [{'group': 'twins', 'points': [[0, 0], [0, 1]]}]
+        self.sheet('twins', anchors=[10, 70], grid=[[20, 20]], groups=groups)
+        self.acquire('twins', sheet='twins', tiles={'main': [(20, 5)]})
+        quote = self.op('palette', 'quote', run='twins', groups=['twins'])
+        self.assertEqual((quote['status'], quote['selected']), ('infeasible', []))
+
+    def test_signing_is_decided_by_physical_points_not_the_capture_histogram(self):
+        groups = [{'group': 'spread', 'points': [[0, 0], [0, 1]]},
+                  {'group': 'clumped', 'points': [[1, 0], [1, 1]]}]
+        self.sheet('physical', grid=[[32, 80, 128, 176], [80, 80, 32, 176]], groups=groups)
+        self.acquire('physical', sheet='physical', tiles={'main': [(32, 6), (80, 6), (128, 6), (176, 6)]})
+        spread = self.op('palette', 'quote', run='physical', groups=['spread'])
+        clumped = self.op('palette', 'quote', run='physical', groups=['clumped'])
+        self.assertEqual(spread['status'], 'ready')
+        self.assertEqual(clumped['status'], 'infeasible')
+        # Same calibration histogram, different physical points.
+        rank_rows = [(row['intensity'], row['area']) for row in
+                     self.op('rank', 'report', run='physical')['entries']]
+        self.assertEqual([value for value, _area in rank_rows],
+                         [row[0] for row in spread['table']])

@@ -1,6 +1,6 @@
 import copy
 
-from chromareel.film.codec import pack, verify
+from chromareel.film.codec import build, pack, verify
 from chromareel.wire import Invalid, Missing, digest
 from support import AlignedStationCase
 
@@ -66,3 +66,22 @@ class TestFilm(AlignedStationCase):
         delta = self.op('film', 'compare', left='reel', right='same')
         self.assertEqual(delta['bytes_changed'], 0)
         self.assertEqual(self.op('film', 'catalog', map='reel')['films'][1]['film'], 'same')
+
+
+class TestPlainWidthRows(AlignedStationCase):
+    def test_multi_row_film_whose_width_is_not_a_multiple_of_four_round_trips(self):
+        sheet = {'sheet': 'odd', 'anchors': [10, 90], 'width': 3, 'height': 2,
+                 'grid': [[10, 20, 30], [70, 80, 90]],
+                 'groups': {'fiber': [[0, 0], [0, 1], [0, 2]], 'seal': [[1, 0], [1, 1], [1, 2]]},
+                 'stamp': '0' * 64}
+        card = {'map': 'odd', 'stamp': '1' * 64, 'table': [[10, 0], [20, 1], [30, 2], [70, 2], [80, 3], [90, 3]],
+                'selected': ['fiber'], 'held': ['seal']}
+        portable = build('odd', sheet, card)
+        detail = self.op('film', 'validate', portable=portable)
+        self.assertEqual(detail['shape'], [2, 3])
+        self.assertEqual(detail['bytes'], 2)
+        panel = self.op('viewer', 'install', panel='odd-panel', portable=portable)
+        self.assertEqual(panel['rows'], [[0, 1, 2], [2, 3, 3]])
+        second = self.op('viewer', 'lines', panel='odd-panel', first=1, count=1)['lines'][0]
+        self.assertEqual(second['codes'], [2, 3, 3])
+        self.assertEqual(self.op('viewer', 'point', panel='odd-panel', point=[1, 2])['code'], 3)

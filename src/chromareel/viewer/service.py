@@ -12,6 +12,9 @@ def install(store, body):
     key = identifier(body['panel'], 'panel')
     film, payload, groups = verify(body['portable'])
     panel = {field: film[field] for field in ('film', 'sheet', 'map', 'map_stamp', 'width', 'height', 'selected', 'held')}
+    for name in ('reasons', 'alone'):
+        if name in film:
+            panel[name] = film[name]
     panel.update({'panel': key, 'film_stamp': body['portable']['stamp'], 'groups': groups,
                   'rows': decode_rows(payload, film['width'], film['height'])})
     panel['stamp'] = digest(panel)
